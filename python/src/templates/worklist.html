@@ -7,16 +7,21 @@
 {% endblock %}
 
 {# Shared worklist table, used by Top / Random / Search (and the step-4 views).
-   `wiki` is passed explicitly because Jinja macros don't see template context. #}
-{% macro worklist_table(rows, wiki) %}
+   `wiki` and `pd` are passed explicitly because Jinja macros don't see template
+   context. In Public Domain mode only the PD count is shown: Run offers only those. #}
+{% macro worklist_table(rows, wiki, pd) %}
 <table class="bu-table">
   <thead>
     <tr>
       <th>Article</th>
+      {% if pd %}
+      <th class="num">Public domain</th>
+      {% else %}
       <th class="num">Books</th>
       <th class="num">Journals</th>
       <th class="num">Refactor</th>
       <th class="num">Total</th>
+      {% endif %}
       <th>Action</th>
     </tr>
   </thead>
@@ -24,10 +29,14 @@
     {% for r in rows %}
     <tr>
       <td><a href="https://en.wikipedia.org/wiki/{{ r.page }}" target="_blank" rel="noopener noreferrer">{{ r.page }}</a></td>
+      {% if pd %}
+      <td class="num">{{ r.pd_count }}</td>
+      {% else %}
       <td class="num">{{ r.book_count }}</td>
       <td class="num">{{ r.sim_count }}</td>
       <td class="num">{{ r.ref_count }}</td>
       <td class="num">{{ r.count }}</td>
+      {% endif %}
       <td>
         {# bup-ui.js expands the proposed change in-row (Add/Skip + Confirm). #}
         <button type="button" class="bu-btn bu-btn-primary bu-run"
@@ -60,16 +69,21 @@
 
 {% elif view == 'top' %}
   <p class="bu-summary">
+    {% if pd %}
+    <strong>{{ "{:,}".format(stats.pd_pages) }}</strong> articles ·
+    <strong>{{ "{:,}".format(stats.pd) }}</strong> public domain links available
+    {% else %}
     <strong>{{ "{:,}".format(stats.pages) }}</strong> articles ·
     <strong>{{ "{:,}".format(stats.citations) }}</strong> links available
     ({{ "{:,}".format(stats.book) }} book / {{ "{:,}".format(stats.sim) }} journal /
     {{ "{:,}".format(stats.ref) }} refactor)
+    {% endif %}
   </p>
   <p class="bu-formnote">See also
     <a href="https://en.wikipedia.org/wiki/User:GreenC/BooksUp" target="_blank" rel="noopener noreferrer">BooksUp</a>,
     a wiki-side gadget for linking books while you edit the page.</p>
 
-  {{ worklist_table(rows, wiki) }}
+  {{ worklist_table(rows, wiki, pd) }}
 
   {% if total_pages > 1 %}
   <div class="bu-pager">
@@ -90,11 +104,11 @@
 {% elif view == 'random' %}
   <p class="bu-summary">
     A random set of {{ rows|length }} article{{ '' if rows|length == 1 else 's' }}
-    with available links.
+    with available {{ 'public domain ' if pd else '' }}links.
     <a class="bu-btn" href="{{ url_for('main', view='random', wiki=wiki) }}">Shuffle ↻</a>
   </p>
   {% if rows %}
-    {{ worklist_table(rows, wiki) }}
+    {{ worklist_table(rows, wiki, pd) }}
   {% else %}
     <div class="bu-notice bu-empty">No articles available.</div>
   {% endif %}
@@ -119,7 +133,7 @@
     {% if rows %}
       <p class="bu-summary">{{ rows|length }} match{{ '' if rows|length == 1 else 'es' }}
       for “{{ q }}”{% if rows|length == search_limit %} (showing first {{ search_limit }}){% endif %}.</p>
-      {{ worklist_table(rows, wiki) }}
+      {{ worklist_table(rows, wiki, pd) }}
     {% else %}
       <div class="bu-notice bu-empty">No worklist articles match “{{ q }}”.</div>
     {% endif %}
@@ -133,7 +147,7 @@
     <p class="bu-summary">{{ rows|length }} of your
       {{ "{:,}".format(scanned) }} watchlisted article{{ 's' if scanned != 1 else '' }}
       have suggestions.</p>
-    {{ worklist_table(rows, wiki) }}
+    {{ worklist_table(rows, wiki, pd) }}
   {% else %}
     <div class="bu-notice bu-empty">None of your watchlisted articles have
       suggestions right now (or your watchlist is empty).</div>
@@ -152,7 +166,7 @@
     {% if rows %}
       <p class="bu-summary">{{ rows|length }} of {{ "{:,}".format(scanned) }}
         article{{ 's' if scanned != 1 else '' }} in “{{ name }}” have suggestions.</p>
-      {{ worklist_table(rows, wiki) }}
+      {{ worklist_table(rows, wiki, pd) }}
     {% else %}
       <div class="bu-notice bu-empty">No worklist suggestions among the
         {{ "{:,}".format(scanned) }} article{{ 's' if scanned != 1 else '' }}
@@ -176,7 +190,7 @@
     {% if rows %}
       <p class="bu-summary">{{ rows|length }} of {{ "{:,}".format(scanned) }}
         page{{ 's' if scanned != 1 else '' }} linking to “{{ name }}” have suggestions.</p>
-      {{ worklist_table(rows, wiki) }}
+      {{ worklist_table(rows, wiki, pd) }}
     {% else %}
       <div class="bu-notice bu-empty">No worklist suggestions among the
         {{ "{:,}".format(scanned) }} page{{ 's' if scanned != 1 else '' }}

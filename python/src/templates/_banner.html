@@ -1,0 +1,8 @@
+{# Event banner (config BANNER, split at <br>): first line large, the rest smaller.
+   Included by layout.html and simple.html. #}
+{% if banner %}
+<div class="bu-banner" role="note">
+  <div class="bu-banner-title">{{ banner[0] }}</div>
+  {% for line in banner[1:] %}<div class="bu-banner-sub">{{ line }}</div>{% endfor %}
+</div>
+{% endif %}

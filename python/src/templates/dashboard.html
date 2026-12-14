@@ -13,6 +13,7 @@
   <div class="bu-card"><div class="bu-card-n">{{ "{:,}".format(corpus.book) }}</div><div class="bu-card-l">book</div></div>
   <div class="bu-card"><div class="bu-card-n">{{ "{:,}".format(corpus.sim) }}</div><div class="bu-card-l">journal</div></div>
   <div class="bu-card"><div class="bu-card-n">{{ "{:,}".format(corpus.ref) }}</div><div class="bu-card-l">refactor</div></div>
+  <div class="bu-card"><div class="bu-card-n">{{ "{:,}".format(corpus.pd) }}</div><div class="bu-card-l">public domain</div></div>
 </div>
 {% else %}
 <div class="bu-notice bu-empty">No worklist for {{ wiki_label }} yet.</div>
@@ -116,6 +117,18 @@
   <div class="bu-notice bu-empty">No usage statistics recorded yet.</div>
 {% endif %}
 
+  {# Public domain links added in the web tool (edits table, all time). #}
+  <h3 class="bu-dash-h3">Public domain links added</h3>
+  {% if pd_totals %}
+  <div class="bu-cards">
+    <div class="bu-card"><div class="bu-card-n">{{ "{:,}".format(pd_totals.links) }}</div><div class="bu-card-l">links</div></div>
+    <div class="bu-card"><div class="bu-card-n">{{ "{:,}".format(pd_totals.edits) }}</div><div class="bu-card-l">edits</div></div>
+    <div class="bu-card"><div class="bu-card-n">{{ "{:,}".format(pd_totals.editors) }}</div><div class="bu-card-l">editors</div></div>
+  </div>
+  {% else %}
+  <div class="bu-notice bu-empty">Public domain totals unavailable.</div>
+  {% endif %}
+
   <h3 class="bu-dash-h3">Recent edits</h3>
   {% if admin_edits %}
   <table class="bu-table">
@@ -125,6 +138,7 @@
         <th class="num">Books</th>
         <th class="num">Journals</th>
         <th class="num">Refactor</th>
+        <th class="num">PD</th>
         <th class="num">Total</th>
         <th>Editor</th>
         <th>When</th>
@@ -138,6 +152,7 @@
         <td class="num">{{ e.book }}</td>
         <td class="num">{{ e.sim }}</td>
         <td class="num">{{ e.ref }}</td>
+        <td class="num">{{ e.pd }}</td>
         <td class="num">{{ e.count }}</td>
         <td><a href="https://en.wikipedia.org/wiki/Special:Contributions/{{ e.username|replace(' ', '_') }}" target="_blank" rel="noopener noreferrer">{{ e.username }}</a></td>
         <td>{{ e.ts.strftime('%Y-%m-%d') if e.ts else '' }}</td>

@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS pages (
     ref_count  INTEGER NOT NULL DEFAULT 0,
     sim_count  INTEGER NOT NULL DEFAULT 0,
     book_count INTEGER NOT NULL DEFAULT 0,
+    pd_count   INTEGER NOT NULL DEFAULT 0,
     revid      INTEGER NOT NULL DEFAULT 0,
     citations  TEXT    NOT NULL
 );
@@ -96,13 +97,17 @@ CREATE TABLE IF NOT EXISTS pages (
   ref_count   INT          NOT NULL DEFAULT 0,
   sim_count   INT          NOT NULL DEFAULT 0,
   book_count  INT          NOT NULL DEFAULT 0,
+  pd_count    INT          NOT NULL DEFAULT 0,
   revid       BIGINT       NOT NULL DEFAULT 0,
   citations   LONGTEXT     NOT NULL,
   PRIMARY KEY (id),
   KEY idx_page  (page),
-  KEY idx_count (count)
+  KEY idx_count (count),
+  KEY idx_pd    (pd_count)
 ) DEFAULT CHARSET=utf8mb4
 """
+# `pd_count` is how many of the page's citations are US public domain (makejson.awk
+# -p marks them "pd":1); Public Domain mode shows only pages with pd_count > 0.
 # `revid` is the article's lastrevid as of the last verify; 0 = never verified.
 # verify.py uses it to skip pages that haven't been edited since last checked.
 
@@ -230,7 +235,8 @@ def setup():
 def rebuild_pages(conn, rows, batch=5000, max_bytes=8_000_000):
     """Drop the pages table, recreate it for this backend, and bulk-load `rows`
     in a single transaction. Each row is a full tuple:
-        (id, page, count, ref_count, sim_count, book_count, revid, citations)
+        (id, page, count, ref_count, sim_count, book_count, pd_count, revid,
+         citations)
     where `citations` is the JSON text blob. `rows` may be any iterable -- it is
     streamed in chunks, so a 154k-row generator stays cheap. Returns the number
     of rows inserted.
@@ -246,8 +252,8 @@ def rebuild_pages(conn, rows, batch=5000, max_bytes=8_000_000):
     the one-time SQLite->ToolsDB copy passes existing ids through to preserve the
     client-facing /apply/<id> references (see docs/toolsdb-migration.md §7)."""
     sql = ("INSERT INTO pages "
-           "(id, page, count, ref_count, sim_count, book_count, revid, citations) "
-           "VALUES (?,?,?,?,?,?,?,?)")
+           "(id, page, count, ref_count, sim_count, book_count, pd_count, revid, "
+           "citations) VALUES (?,?,?,?,?,?,?,?,?)")
 
     if _is_sqlite(conn):
         conn.execute("DROP TABLE IF EXISTS pages")
@@ -278,7 +284,7 @@ def rebuild_pages(conn, rows, batch=5000, max_bytes=8_000_000):
         with conn.cursor() as cur:
             for r in rows:
                 buf.append(r)
-                buf_bytes += len(r[7])          # citations blob dominates row size
+                buf_bytes += len(r[-1])         # citations blob dominates row size
                 if len(buf) >= batch or buf_bytes >= max_bytes:
                     cur.executemany(isql, buf)
                     total += len(buf)
@@ -330,6 +336,11 @@ def _counts(citations):
     return book, sim, ref
 
 
+def pd_count(citations):
+    """How many citations are marked public domain ("pd": 1, makejson.awk -p)."""
+    return sum(1 for c in citations if c.get("pd"))
+
+
 # --- Read helpers ---------------------------------------------------------
 
 def worklist(conn, limit=75):
@@ -340,8 +351,9 @@ def worklist(conn, limit=75):
         "FROM pages ORDER BY id LIMIT ?", (limit,))
 
 
-def worklist_page(conn, limit=50, offset=0, min_count=0, ctype=None):
-    """Paginated worklist for the API, ordered by count desc (most first)."""
+def worklist_page(conn, limit=50, offset=0, min_count=0, ctype=None, pd=False):
+    """Paginated worklist for the API, ordered by count desc (most first).
+    pd: Public Domain mode -- only pages with PD citations, most PD first."""
     where, args = ["count >= ?"], [int(min_count)]
     if ctype == "book":
         where.append("book_count > 0")
@@ -349,14 +361,17 @@ def worklist_page(conn, limit=50, offset=0, min_count=0, ctype=None):
         where.append("sim_count > 0")
     elif ctype == "ref":
         where.append("ref_count > 0")
-    sql = ("SELECT id, page, count, book_count, sim_count, ref_count "
-           "FROM pages WHERE %s ORDER BY count DESC, id LIMIT ? OFFSET ?"
-           % " AND ".join(where))
+    if pd:
+        where.append("pd_count > 0")
+    order = "pd_count DESC, count DESC, id" if pd else "count DESC, id"
+    sql = ("SELECT id, page, count, book_count, sim_count, ref_count, pd_count "
+           "FROM pages WHERE %s ORDER BY %s LIMIT ? OFFSET ?"
+           % (" AND ".join(where), order))
     args += [int(limit), int(offset)]
     return _select(conn, sql, args)
 
 
-def worklist_total(conn, min_count=0, ctype=None):
+def worklist_total(conn, min_count=0, ctype=None, pd=False):
     """Total worklist rows matching the same filters as worklist_page, for the
     UI pager ('Page X of Y'). Mirrors worklist_page's WHERE clause."""
     where, args = ["count >= ?"], [int(min_count)]
@@ -366,11 +381,13 @@ def worklist_total(conn, min_count=0, ctype=None):
         where.append("sim_count > 0")
     elif ctype == "ref":
         where.append("ref_count > 0")
+    if pd:
+        where.append("pd_count > 0")
     sql = "SELECT COUNT(*) AS n FROM pages WHERE %s" % " AND ".join(where)
     return int(_select_one(conn, sql, args)["n"])
 
 
-def search_titles(conn, q, ctype=None, limit=50):
+def search_titles(conn, q, ctype=None, limit=50, pd=False):
     """Case-insensitive title substring search + optional citation-type filter,
     ordered by count desc (most-impactful first). For the Search view. `%`/`_`
     in the query are escaped so they match literally rather than as wildcards.
@@ -386,8 +403,11 @@ def search_titles(conn, q, ctype=None, limit=50):
         where.append("sim_count > 0")
     elif ctype == "ref":
         where.append("ref_count > 0")
-    sql = ("SELECT id, page, count, book_count, sim_count, ref_count FROM pages "
-           "WHERE %s ORDER BY count DESC, id LIMIT ?" % " AND ".join(where))
+    if pd:
+        where.append("pd_count > 0")
+    sql = ("SELECT id, page, count, book_count, sim_count, ref_count, pd_count "
+           "FROM pages WHERE %s ORDER BY count DESC, id LIMIT ?"
+           % " AND ".join(where))
     args.append(int(limit))
     return _select(conn, sql, args)
 
@@ -430,7 +450,7 @@ def fetch_page_batch(conn, after_id, limit):
     return [_row_with_citations(r) for r in rows]
 
 
-def random_pages(conn, limit=1, min_count=0, ctype=None):
+def random_pages(conn, limit=1, min_count=0, ctype=None, pd=False):
     """`limit` random worklist pages (for the gadget's 'random article' and
     /main's default 'random' view).
 
@@ -449,7 +469,9 @@ def random_pages(conn, limit=1, min_count=0, ctype=None):
         where.append("sim_count > 0")
     elif ctype == "ref":
         where.append("ref_count > 0")
-    cols = "id, page, count, book_count, sim_count, ref_count"
+    if pd:
+        where.append("pd_count > 0")
+    cols = "id, page, count, book_count, sim_count, ref_count, pd_count"
     where_sql = " AND ".join(where)
     limit = int(limit)
 
@@ -497,8 +519,8 @@ def pages_present(conn, titles):
         ph = ",".join("?" * len(chunk))
         rows = _select(
             conn,
-            "SELECT id, page, count, book_count, sim_count, ref_count FROM pages "
-            "WHERE page IN (%s)" % ph, chunk)
+            "SELECT id, page, count, book_count, sim_count, ref_count, pd_count "
+            "FROM pages WHERE page IN (%s)" % ph, chunk)
         for r in rows:
             if r["page"] not in seen:
                 seen.add(r["page"])
@@ -515,7 +537,10 @@ def stats(conn):
         "COALESCE(SUM(count),0) AS citations, "
         "COALESCE(SUM(book_count),0) AS book, "
         "COALESCE(SUM(sim_count),0) AS sim, "
-        "COALESCE(SUM(ref_count),0) AS ref FROM pages")
+        "COALESCE(SUM(ref_count),0) AS ref, "
+        "COALESCE(SUM(pd_count),0) AS pd, "
+        "COALESCE(SUM(CASE WHEN pd_count > 0 THEN 1 ELSE 0 END),0) AS pd_pages "
+        "FROM pages")
     return {k: int(v) for k, v in row.items()}
 
 
@@ -543,9 +568,9 @@ def replace_citations(conn, page_id, citations):
         _write(
             conn,
             "UPDATE pages SET citations=?, count=?, book_count=?, sim_count=?, "
-            "ref_count=? WHERE id=?",
+            "ref_count=?, pd_count=? WHERE id=?",
             (json.dumps(citations, ensure_ascii=False), len(citations),
-             book, sim, ref, page_id))
+             book, sim, ref, pd_count(citations), page_id))
     else:
         _write(conn, "DELETE FROM pages WHERE id=?", (page_id,))
 

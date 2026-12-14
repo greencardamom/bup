@@ -62,14 +62,16 @@ def out_json_rows(path):
     for _lineno, rec in _iter_records(path):
         yield (next_id, rec.get("page", ""),
                _num(rec, "count"), _num(rec, "ref_count"),
-               _num(rec, "sim_count"), _num(rec, "book_count"), 0,
+               _num(rec, "sim_count"), _num(rec, "book_count"),
+               _num(rec, "pd_count"), 0,
                json.dumps(rec.get("citations", []), ensure_ascii=False))
         next_id += 1
 
 
 def sqlite_rows(src_path):
     """Stream rows from a source SQLite bup.db, PRESERVING id and revid (for the
-    cutover copy). The citations blob is passed through verbatim as stored."""
+    cutover copy). The citations blob is passed through verbatim as stored;
+    pd_count is recounted from it (an older bup.db has no pd_count column)."""
     src = sqlite3.connect(src_path)
     src.row_factory = sqlite3.Row
     try:
@@ -78,7 +80,9 @@ def sqlite_rows(src_path):
             "citations FROM pages ORDER BY id")
         for r in cur:
             yield (r["id"], r["page"], r["count"], r["ref_count"],
-                   r["sim_count"], r["book_count"], r["revid"], r["citations"])
+                   r["sim_count"], r["book_count"],
+                   dbmod.pd_count(json.loads(r["citations"])), r["revid"],
+                   r["citations"])
     finally:
         src.close()
 
@@ -118,8 +122,9 @@ def main():
         # Integrity / cutover dry-run summary.
         st = dbmod.stats(conn)
         ml = dbmod.max_lengths(conn)
-        print("summary: backend=%s pages=%d citations=%d"
-              % (backend, st["pages"], st["citations"]))
+        print("summary: backend=%s pages=%d citations=%d pd citations=%d "
+              "on %d pages" % (backend, st["pages"], st["citations"],
+                               st["pd"], st["pd_pages"]))
         print("         max(page)=%d B (VARCHAR(255) cap), "
               "max(citations)=%d B (LONGTEXT cap 4 GB)"
               % (ml["page"], ml["citations"]))

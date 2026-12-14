@@ -9,6 +9,7 @@
 {# Sidebar-less centered layout for focused pages: login, outcome notices, and
    the no-JS preview. Shares the Vector styling with layout.html. #}
 <body class="bu-simple">
+  {% include "_banner.html" %}
   <div class="bu-simple-box {% block boxclass %}{% endblock %}">
     <div class="bu-brand">
       <a href="{{ url_for('index') }}"><span class="bu-books">Books</span>Up</a>

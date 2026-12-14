@@ -139,6 +139,34 @@ a.new, a.new:visited { color: var(--link-red); }
   background: var(--bg);
 }
 
+.bu-header-tools { display: flex; align-items: baseline; gap: 1em; flex-wrap: wrap; }
+
+/* Public Domain mode switch (a link: ?pd=1 / ?pd=0). */
+.bu-pd-toggle, .bu-pd-toggle:visited {
+  font-size: 0.9em;
+  white-space: nowrap;
+  padding: 0.15em 0.7em;
+  border: 1px solid var(--accent-bar);
+  border-radius: 1em;
+  color: var(--accent-bar);
+  background: var(--bg);
+}
+.bu-pd-toggle:hover { text-decoration: none; background: var(--bg-panel-2); }
+.bu-pd-toggle.bu-on, .bu-pd-toggle.bu-on:visited { color: #fff; background: var(--accent-bar); }
+.bu-pd-toggle.bu-on:hover { background: #2a4b8d; }
+
+/* --- Event banner (config BANNER) -------------------------------------- */
+
+.bu-banner {
+  background: var(--accent-bar);
+  color: #fff;
+  text-align: center;
+  padding: 0.6em 1em 0.7em;
+}
+.bu-banner-title { font-family: var(--serif); font-size: 1.6em; line-height: 1.2; }
+.bu-banner-sub { font-size: 1em; margin-top: 0.15em; opacity: 0.92; }
+body.bu-simple .bu-banner { margin: 0; }
+
 .bu-summary {
   color: var(--text-subtle);
   margin: 0.5em 0 1.25em;

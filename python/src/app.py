@@ -12,6 +12,7 @@
 # 'webservice restart' after modifying .py
 
 import os
+import re
 import glob
 import json
 import random
@@ -73,6 +74,40 @@ VIEW_TITLES = {
 }
 # View shown when none is requested (the landing view).
 DEFAULT_VIEW = "random"
+
+
+# --- Public Domain mode ---------------------------------------------------
+# Shows and applies only the citations makejson.awk -p marked "pd": 1 (US public
+# domain), for Public Domain Day. Off = the normal mix, PD included. config.yaml:
+#   PD_DEFAULT: true     the mode a new session starts in (default false)
+#   BANNER: "Line one<br>smaller line two"     shown atop every page when set
+# Both are optional; without them bup behaves as before.
+
+def pd_mode():
+    """True when this session is in Public Domain mode. ?pd=1 / ?pd=0 on any
+    page switches it (and is remembered in the session); otherwise the
+    session's choice, else config PD_DEFAULT."""
+    v = request.args.get('pd')
+    if v in ('0', '1'):
+        flask.session['pd'] = (v == '1')
+    return bool(flask.session.get('pd', app.config.get('PD_DEFAULT', False)))
+
+
+@app.context_processor
+def _pd_context():
+    """pd_mode, the toggle link (this page with ?pd flipped), and the banner
+    split at <br> into lines (escaped by Jinja; the first line is the title)."""
+    pd = pd_mode()
+    args = dict(request.view_args or {}, **request.args.to_dict())
+    args['pd'] = '0' if pd else '1'
+    try:
+        toggle = flask.url_for(request.endpoint, **args)
+    except Exception:
+        toggle = flask.url_for('main', pd=args['pd'])
+    banner = [s.strip() for s in
+              re.split(r'<br\s*/?>', app.config.get('BANNER') or '', flags=re.I)]
+    return dict(pd_mode=pd, pd_toggle_url=toggle,
+                banner=[s for s in banner if s])
 
 
 def current_wiki():
@@ -369,9 +404,11 @@ def main():
         view = current_prefs().get('default_view') or DEFAULT_VIEW
     if view not in VIEW_TITLES:
         view = DEFAULT_VIEW
+    pd = pd_mode()
 
     ctx = dict(
         username=username,
+        pd=pd,
         view=view,
         view_title=VIEW_TITLES[view],
         wiki=wiki_id,
@@ -385,7 +422,7 @@ def main():
     if ctx['has_data']:
         conn = get_db()
         if view == 'top':
-            total = dbmod.worklist_total(conn)
+            total = dbmod.worklist_total(conn, pd=pd)
             total_pages = max(1, -(-total // PAGE_SIZE))  # ceil division
             try:
                 page = int(request.args.get('page', 1))
@@ -393,12 +430,12 @@ def main():
                 page = 1
             page = max(1, min(page, total_pages))
             ctx['rows'] = dbmod.worklist_page(
-                conn, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE)
+                conn, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE, pd=pd)
             ctx['stats'] = dbmod.stats(conn)
             ctx['page'] = page
             ctx['total_pages'] = total_pages
         elif view == 'random':
-            ctx['rows'] = dbmod.random_pages(conn, limit=RANDOM_COUNT)
+            ctx['rows'] = dbmod.random_pages(conn, limit=RANDOM_COUNT, pd=pd)
         elif view == 'search':
             q = request.args.get('q', '').strip()
             ctype = request.args.get('type')
@@ -409,7 +446,7 @@ def main():
             ctx['search_limit'] = SEARCH_LIMIT
             if q:
                 ctx['rows'] = dbmod.search_titles(
-                    conn, q, ctype=ctype, limit=SEARCH_LIMIT)
+                    conn, q, ctype=ctype, limit=SEARCH_LIMIT, pd=pd)
         elif view in ('watchlist', 'category', 'backlinks'):
             _intersection_view(conn, ctx, view, wiki_id)
 
@@ -446,7 +483,10 @@ def _intersection_view(conn, ctx, view, wiki_id):
 
     if ran:
         rows = dbmod.pages_present(conn, titles)
-        rows.sort(key=lambda r: r['count'], reverse=True)
+        if ctx['pd']:
+            rows = [r for r in rows if r['pd_count'] > 0]
+        rows.sort(key=lambda r: r['pd_count' if ctx['pd'] else 'count'],
+                  reverse=True)
         ctx['rows'] = rows
         ctx['scanned'] = len(titles)
         # When the live fetch was cut short (time budget / page failure / cap),
@@ -608,6 +648,12 @@ def dashboard():
                              for r in trecs),
             api_totals=api_totals, days=len(trecs))
 
+        # Public domain links added through the web tool (Public Domain Day).
+        try:
+            ctx['pd_totals'] = userdb.pd_totals(get_userdb())
+        except Exception:
+            ctx['pd_totals'] = None
+
         # Admin edit log: recent edits across all users (article, per-type
         # counts, who, when, diff). Best-effort.
         try:
@@ -687,6 +733,11 @@ def preview_fragment(id):
     if available == 0:
         # No oldcites remain -> prune (drops the page), same as /preview.
         reconcile.reconcile_page(get_db(), record, wikitext)
+    elif pd_mode():
+        # Public Domain mode: offer only the PD citations. `i` stays the
+        # position in the full record, so /apply's indices still line up.
+        rows = [r for r in rows if record['citations'][r['i']].get('pd')]
+        available = len(rows)
     return flask.render_template(
         'preview_fragment.html', available=available, page=record['page'],
         rows=rows, page_id=id, wiki=wiki_id)
@@ -716,6 +767,13 @@ def apply(id):
     data = request.get_json(silent=True)
     if isinstance(data, dict) and isinstance(data.get("indices"), list):
         indices = [i for i in data["indices"] if isinstance(i, int)]
+    if pd_mode():
+        # Public Domain mode applies PD citations only, whatever was sent.
+        cites = record['citations']
+        if indices is None:
+            indices = range(len(cites))
+        indices = [i for i in indices
+                   if 0 <= i < len(cites) and cites[i].get('pd')]
 
     wiki_id = current_wiki()
     wikitext = read_wikitext(record['page'], wiki_id)
@@ -803,7 +861,8 @@ def _apply_with_wikitext(record, username, wikitext, indices=None):
         try:
             userdb.record_edit(get_userdb(), username, page, count,
                                edited.get("oldrevid"), edited.get("newrevid"),
-                               book=bt["book"], sim=bt["sim"], ref=bt["ref"])
+                               book=bt["book"], sim=bt["sim"], ref=bt["ref"],
+                               pd=dbmod.pd_count(applied))
         except Exception:
             pass
         return {"status": "ok", "count": count, "page": page,

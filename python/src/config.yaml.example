@@ -20,3 +20,10 @@ UA_CONTACT: "https://bup.toolforge.org"
 #   https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration
 CONSUMER_KEY: "your-oauth-consumer-key"
 CONSUMER_SECRET: "your-oauth-consumer-secret"
+
+# Public Domain mode (optional; both off when absent). PD_DEFAULT: the mode a new
+# session starts in -- only public domain citations shown and applied (out.json
+# from makejson.awk -p). BANNER: shown atop every page; a <br> starts a second,
+# smaller line. Remove both after the event and restart.
+# PD_DEFAULT: true
+# BANNER: "Public Domain Day 2027<br>Editathon sponsored by Internet Archive Jan 27 & 28"
