@@ -28,9 +28,12 @@
 # (looks_like_article); a failed/empty/redirect read is skipped and retried next
 # run -- a bad read never deletes data.
 
+import os
 import sys
 import time
 import argparse
+
+import yaml
 
 import dnscache
 dnscache.install()  # cache DNS answers for the run (see dnscache.py)
@@ -41,7 +44,17 @@ import reconcile
 
 BATCH = 50          # titles per API call (<=50 for anonymous)
 PAUSE = 0.5         # seconds between API calls (info calls are cheap)
-UA_CONTACT = "https://bup.toolforge.org"
+UA_CONTACT = "https://bup.toolforge.org"   # default; config.yaml UA_CONTACT (as app.py) wins
+
+
+def ua_contact():
+    """UA_CONTACT from config.yaml next to this file (the web app reads the
+    same key), else the default. The contact stays out of the repo."""
+    try:
+        with open(os.path.join(os.path.dirname(__file__), "config.yaml")) as f:
+            return (yaml.safe_load(f) or {}).get("UA_CONTACT") or UA_CONTACT
+    except (OSError, yaml.YAMLError):
+        return UA_CONTACT
 
 
 def main():
@@ -56,7 +69,7 @@ def main():
     args = ap.parse_args()
 
     conn = dbmod.connect(args.db)
-    ua = wiki.build_user_agent(UA_CONTACT)
+    ua = wiki.build_user_agent(ua_contact())
 
     after_id = 0
     seen = unchanged = checked = pruned = pages_emptied = skipped = 0
