@@ -139,21 +139,68 @@ a.new, a.new:visited { color: var(--link-red); }
   background: var(--bg);
 }
 
-.bu-header-tools { display: flex; align-items: baseline; gap: 1em; flex-wrap: wrap; }
+.bu-header-tools { display: flex; align-items: center; gap: 1em; flex-wrap: wrap; }
 
 /* Public Domain mode switch (a link: ?pd=1 / ?pd=0). */
+/* A raised button holding an on/off switch, so it reads as a control. */
 .bu-pd-toggle, .bu-pd-toggle:visited {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
   font-size: 0.9em;
+  font-weight: bold;
   white-space: nowrap;
-  padding: 0.15em 0.7em;
-  border: 1px solid var(--accent-bar);
-  border-radius: 1em;
-  color: var(--accent-bar);
-  background: var(--bg);
+  padding: 0.3em 0.8em 0.3em 0.6em;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  background: linear-gradient(#ffffff, #e6e8eb);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 1px 0 #fff;
+  cursor: pointer;
 }
-.bu-pd-toggle:hover { text-decoration: none; background: var(--bg-panel-2); }
-.bu-pd-toggle.bu-on, .bu-pd-toggle.bu-on:visited { color: #fff; background: var(--accent-bar); }
-.bu-pd-toggle.bu-on:hover { background: #2a4b8d; }
+.bu-pd-toggle:hover {
+  text-decoration: none;
+  border-color: #72777d;
+  background: linear-gradient(#ffffff, #f0f1f3);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25), inset 0 1px 0 #fff;
+}
+.bu-pd-toggle:active {
+  transform: translateY(1px);
+  background: #eaecf0;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.bu-pd-toggle:focus-visible { outline: 2px solid var(--accent-bar); outline-offset: 2px; }
+.bu-pd-toggle.bu-on, .bu-pd-toggle.bu-on:visited {
+  color: #1f3f7a;
+  border-color: var(--accent-bar);
+  background: linear-gradient(#f4f8ff, #dbe7fb);
+}
+
+/* the switch: grey track with the knob left (off), blue with the knob right (on) */
+.bu-switch {
+  position: relative;
+  flex: none;
+  width: 2.1em;
+  height: 1.15em;
+  border-radius: 1em;
+  background: #a2a9b1;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: background 0.15s;
+}
+.bu-switch::after {
+  content: "";
+  position: absolute;
+  top: 0.12em;
+  left: 0.12em;
+  width: 0.91em;
+  height: 0.91em;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  transition: left 0.15s;
+}
+.bu-on .bu-switch { background: var(--accent-bar); }
+.bu-on .bu-switch::after { left: 1.07em; }
 
 /* --- Event banner (config BANNER) -------------------------------------- */
 

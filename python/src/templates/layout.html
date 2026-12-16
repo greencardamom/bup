@@ -63,7 +63,7 @@
       {# Public Domain mode: show and apply only public domain citations. #}
       <a class="bu-pd-toggle{{ ' bu-on' if pd_mode else '' }}" href="{{ pd_toggle_url }}"
          role="switch" aria-checked="{{ 'true' if pd_mode else 'false' }}"
-         title="{{ 'Showing public domain books and journals only. Click to show everything.' if pd_mode else 'Show public domain books and journals only.' }}">Public Domain{{ ' ✓' if pd_mode else '' }}</a>
+         title="{{ 'Showing public domain books and journals only. Click to show everything.' if pd_mode else 'Show public domain books and journals only.' }}"><span class="bu-switch" aria-hidden="true"></span>Public Domain</a>
       {% if wikis %}
       {# A tool page (e.g. dashboard) isn't a /main view, so switching wiki there
          lands on the default view for the chosen wiki. #}
