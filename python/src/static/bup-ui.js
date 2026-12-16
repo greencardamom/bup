@@ -117,6 +117,28 @@
     skip.classList.toggle("bu-on", skipped);
   }
 
+  // Edit / Undo edit for a single proposed change: swaps the highlighted After
+  // view for a textarea holding the raw wiki text, or back (discarding the
+  // edit). Only a changed textarea is sent with the save.
+  function fitText(ta) {
+    ta.style.height = "auto";
+    ta.style.height = ta.scrollHeight + 2 + "px";
+  }
+
+  function toggleEdit(btn) {
+    var li = btn.closest("li.bu-cite");
+    if (!li) return;
+    var view = li.querySelector(".bu-cite-after");
+    var ta = li.querySelector(".bu-cite-edit");
+    var editing = ta.hidden;
+    if (!editing) ta.value = ta.defaultValue;
+    ta.hidden = !editing;
+    view.hidden = editing;
+    li.classList.toggle("bu-editing", editing);
+    btn.textContent = editing ? "Undo edit" : "Edit";
+    if (editing) { fitText(ta); ta.focus(); }
+  }
+
   function doApply(btn) {
     var id = btn.getAttribute("data-id");
     var bar = btn.parentNode;
@@ -135,6 +157,13 @@
       status.textContent = "Nothing to add (all skipped).";
       return;
     }
+    var edits = {};
+    Array.prototype.forEach.call(items, function (li) {
+      var ta = li.querySelector(".bu-cite-edit");
+      if (ta && !ta.hidden && ta.value !== ta.defaultValue) {
+        edits[li.getAttribute("data-i")] = ta.value;
+      }
+    });
 
     btn.disabled = true;
     if (cancelBtn) cancelBtn.disabled = true;
@@ -155,15 +184,22 @@
         "Content-Type": "application/json",
         "X-Requested-With": "fetch"
       },
-      body: JSON.stringify({ indices: indices })
+      body: JSON.stringify({ indices: indices, edits: edits })
     })
       .then(function (r) { return r.json(); })
       .then(function (res) {
         cancelMsg();
         if (res.status === "ok") {
           var n = res.count;
-          finishRow(dataRow, ex, "✓ Added " + n + " link" + (n === 1 ? "" : "s"),
+          finishRow(dataRow, ex, "✓ Added " + n + " link" + (n === 1 ? "" : "s") +
+                    (res.edited ? " (" + res.edited + " edited)" : ""),
                     "bu-ok", res.diff_url);
+        } else if (res.status === "invalid") {
+          // A failed edit check: nothing was saved. Point at the citation.
+          status.textContent = res.message;
+          var bad = panel.querySelector('li.bu-cite[data-i="' + res.index + '"] .bu-cite-edit');
+          if (bad) { bad.classList.add("bu-invalid"); bad.focus(); }
+          reenable();
         } else if (res.status === "none") {
           finishRow(dataRow, ex, "No changes remained — removed", "bu-warn");
         } else {
@@ -178,7 +214,7 @@
       });
   }
 
-  // One delegated listener handles Run / Cancel / Add / Skip / Confirm.
+  // One delegated listener handles Run / Cancel / Add / Skip / Edit / Confirm.
   document.addEventListener("click", function (e) {
     var run = e.target.closest(".bu-run");
     if (run) { e.preventDefault(); toggleRun(run); return; }
@@ -192,7 +228,18 @@
     var skip = e.target.closest(".bu-skip");
     if (skip) { e.preventDefault(); setSkip(skip, true); return; }
 
+    var edit = e.target.closest(".bu-editbtn");
+    if (edit) { e.preventDefault(); toggleEdit(edit); return; }
+
     var confirm = e.target.closest(".bu-confirm");
     if (confirm) { e.preventDefault(); doApply(confirm); return; }
+  });
+
+  // Edited citation textareas grow with their text; typing clears an earlier
+  // failed-check mark.
+  document.addEventListener("input", function (e) {
+    if (!e.target.classList || !e.target.classList.contains("bu-cite-edit")) return;
+    e.target.classList.remove("bu-invalid");
+    fitText(e.target);
   });
 })();

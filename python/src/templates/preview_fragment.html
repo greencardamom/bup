@@ -1,7 +1,9 @@
 {# In-row expand for the Top view. Rendered without a layout and injected by
    bup-ui.js. `rows` = [{i, oldcite, newcite_html}]; available = how many remain.
    Mirrors the BooksUp gadget: each change has Add (default) / Skip; the list
-   scrolls within the panel; Confirm & save applies only the non-skipped ones. #}
+   scrolls within the panel; Confirm & save applies only the non-skipped ones.
+   Edit swaps the After view for a textarea of the raw newcite; a changed one
+   is sent with the save and checked server side (bookbot.check_edit). #}
 {% if available == 0 %}
   <div class="bu-preview">
     <p class="bu-nomatch">No match available</p>
@@ -21,8 +23,10 @@
         </div>
         <div class="bu-cite-label">Before</div>
         <div class="bu-cite-before">{{ r.oldcite }}</div>
-        <div class="bu-cite-label">After</div>
+        <div class="bu-cite-label">After
+          {%- if r.newcite %} <button type="button" class="bu-editbtn" title="Change the citation before saving">Edit</button>{% endif %}</div>
         <div class="bu-cite-after">{{ r.newcite_html|safe }}</div>
+        {% if r.newcite %}<textarea class="bu-cite-edit" hidden spellcheck="false" aria-label="Edit citation">{{ r.newcite }}</textarea>{% endif %}
       </li>
       {% endfor %}
     </ul>

@@ -8,6 +8,9 @@
 # where each citation is {oldcite, newcite, iaid, meta}.
 
 import re
+from difflib import SequenceMatcher
+
+from markupsafe import escape
 
 # Matches the archive.org "/details/<id>/page/<n>" URL inside a newcite.
 # The URL terminates at a citation-template/wikitext boundary -- a pipe, brace,
@@ -56,9 +59,15 @@ def colorcite(cite, iaurl):
     /page/ URL, both the bare /details/<id> URL (e.g. in |url=) and the
     /page/<n> URL get highlighted; the __HIDE__ sentinel keeps the bare-URL
     replacement from corrupting the /page/ URL's prefix.
+
+    The cite is wiki text, shown as text: it is HTML-escaped first (entities
+    like &nbsp;, comments and tags must show literally, and must not render),
+    then the escaped URL is highlighted.
     """
     mark = ('<mark class="red"><a href="%s" target="_blank" '
             'rel="noopener noreferrer">%s</a></mark>')
+    cite = str(escape(cite))
+    iaurl = str(escape(iaurl))
     if "/page/" in iaurl:
         cite = cite.replace(iaurl, "__HIDE__")
         plain = re.sub(r"/page/.*$", "", iaurl)
@@ -117,6 +126,7 @@ def preview_rows(record, wikitext, showexpired=False):
         rows.append({
             "i": idx,
             "oldcite": oldcite,
+            "newcite": newcite,
             "newcite_html": colorcite(newcite, iaurl),
         })
 
@@ -131,6 +141,46 @@ def count_present(record, wikitext):
     """
     return sum(1 for c in record.get("citations", [])
                if c.get("oldcite", "") and c.get("oldcite", "") in wikitext)
+
+
+def _template_name(cite):
+    """'{{ cite_Book |...' -> 'cite book' (MediaWiki ignores the case of the
+    first letter and treats _ as a space)."""
+    m = re.match(r"\{\{\s*([^|}]+)", cite)
+    return re.sub(r"[\s_]+", " ", m.group(1)).strip().lower() if m else ""
+
+
+def check_edit(oldcite, newcite, edited):
+    """Sanity check a user's edit of a proposed citation (the inline preview's
+    Edit). Returns None if it may be saved, else the reason it may not.
+
+    Structural checks only - it catches a broken or runaway edit (stray
+    keystrokes that unbalance the markup, a pasted paragraph, a removed link),
+    not a wrong value typed into a parameter; the editor still owns the edit."""
+    if not edited.strip():
+        return "the citation is empty"
+    if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", edited):
+        return "it contains control characters"
+    if not (edited.startswith("{{") and edited.endswith("}}")):
+        return "it must start with {{ and end with }}"
+    if _template_name(edited) != _template_name(oldcite):
+        return "the template must stay {{%s}}" % _template_name(oldcite)
+    # Compared with the proposed citation rather than absolutely: a few real
+    # citations already carry a stray bracket, and the edit must not make the
+    # markup worse, not repair it.
+    for a, b in (("{{", "}}"), ("[[", "]]"), ("[", "]")):
+        if edited.count(a) - edited.count(b) != newcite.count(a) - newcite.count(b):
+            return "its %s %s brackets don't match up" % (a, b)
+    for pat, what in ((r"<\s*/?\s*ref\b", "a <ref> tag"), (r"\n\s*\n", "a blank line")):
+        if re.search(pat, edited, re.I) and not re.search(pat, newcite, re.I):
+            return "it adds %s" % what
+    if not _IA_DETAILS.search(edited):
+        return "the archive.org link was removed (use Skip instead)"
+    if len(edited) > 2 * len(newcite) + 200:
+        return "it is much longer than the proposed citation"
+    if SequenceMatcher(None, newcite, edited, autojunk=False).ratio() < 0.6:
+        return "it differs too much from the proposed citation"
+    return None
 
 
 def apply_edits(record, wikitext):

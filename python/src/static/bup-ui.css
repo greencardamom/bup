@@ -422,6 +422,39 @@ li.bu-cite.bu-skipped { opacity: 0.45; }
 }
 .bu-cite-after { margin-top: 0.4em; }
 
+/* Edit: the After view swapped for a textarea of the raw wiki text */
+.bu-editbtn {
+  margin-left: 0.8em;
+  font-family: var(--sans);
+  font-size: 1.35em;           /* the label around it is 0.7em uppercase */
+  font-weight: normal;
+  text-transform: none;
+  letter-spacing: normal;
+  vertical-align: baseline;
+  padding: 0.05em 0.7em;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  color: var(--link);
+  background: var(--bg-panel);
+  cursor: pointer;
+}
+.bu-editbtn:hover { background: var(--bg-panel-2); }
+.bu-cite-edit {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.4em;
+  font-family: ui-monospace, "SFMono-Regular", "Consolas", monospace;
+  font-size: 0.85em;
+  line-height: 1.45;
+  padding: 0.5em 0.65em;
+  border: 2px solid var(--accent-bar);
+  border-radius: 2px;
+  resize: vertical;
+}
+.bu-cite-edit.bu-invalid { border-color: var(--link-red); background: #fee7e6; }
+.bu-cite-edit[hidden], .bu-cite-after[hidden] { display: none; }
+
 .bu-confirmbar {
   display: flex;
   align-items: center;

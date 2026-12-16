@@ -775,9 +775,31 @@ def apply(id):
         indices = [i for i in indices
                    if 0 <= i < len(cites) and cites[i].get('pd')]
 
+    # Optional {"edits": {"<i>": "<wikitext>"}}: the user's edited version of
+    # citation i's proposed newcite (the inline Edit). Each is sanity checked;
+    # one bad edit refuses the whole save, before the wiki is read.
+    edits = {}
+    if isinstance(data, dict) and isinstance(data.get("edits"), dict):
+        cites = record['citations']
+        for k, text in data["edits"].items():
+            if not (isinstance(k, str) and k.isdigit() and isinstance(text, str)):
+                continue
+            i = int(k)
+            if not 0 <= i < len(cites) or (indices is not None and i not in indices):
+                continue
+            text = text.replace("\r\n", "\n").strip()
+            if text == cites[i].get('newcite', ''):
+                continue
+            why = bookbot.check_edit(cites[i].get('oldcite', ''),
+                                     cites[i].get('newcite', ''), text)
+            if why:
+                return flask.jsonify({"status": "invalid", "index": i,
+                                      "message": "Edited citation not saved: " + why + "."})
+            edits[i] = text
+
     wiki_id = current_wiki()
     wikitext = read_wikitext(record['page'], wiki_id)
-    res = _apply_with_wikitext(record, username, wikitext, indices)
+    res = _apply_with_wikitext(record, username, wikitext, indices, edits)
     if res.get("status") == "ok":
         res["diff_url"] = _diff_url(wiki_id, res.get("oldrevid"),
                                     res.get("newrevid"))
@@ -798,7 +820,7 @@ def _diff_url(wiki_id, oldrevid, newrevid):
 
 # --- Apply implementation -------------------------------------------------
 
-def _apply_with_wikitext(record, username, wikitext, indices=None):
+def _apply_with_wikitext(record, username, wikitext, indices=None, edits=None):
     """Apply edits against ALREADY-FETCHED `wikitext`, post, then prune the
     resolved citations (logging them). Returns the status dict the streaming
     /apply route emits to the inline UI:
@@ -814,11 +836,20 @@ def _apply_with_wikitext(record, username, wikitext, indices=None):
     the posted text, so reconcile leaves them as open work; only applied ones
     are pruned.
 
+    `edits` = {index: wikitext} replaces those citations' newcite with the
+    user's checked edit (see /apply) in the posted text; edits.log records
+    them as bupUI-edited with the edited text.
+
     Split from the fetch so the streaming route can run the (retry-prone) read
     in a worker thread and this DB/edit work in the request thread.
     """
     page = record['page']
     citations = record['citations']
+    edits = edits or {}
+    edited_by_old = {citations[i]['oldcite']: text for i, text in edits.items()}
+    if edits:
+        citations = [dict(c, newcite=edits[i]) if i in edits else c
+                     for i, c in enumerate(citations)]
     if indices is None:
         selected = citations
     else:
@@ -849,7 +880,8 @@ def _apply_with_wikitext(record, username, wikitext, indices=None):
         # Citations bup just applied (present before, now replaced) -> bupUI;
         # reconcile against the content we posted (prunes them, drops the page).
         reconcile.reconcile_page(get_db(), record, new_content,
-                                 applied_oldcites=present_before)
+                                 applied_oldcites=present_before,
+                                 user=username, edited=edited_by_old)
         log_line('log.txt', "%s ---- %s ---- %d ---- %s ---- Success"
                  % (page, username, count, date.today()))
         # Per-user stats (best-effort; never block on ToolsDB). Tally the
@@ -866,6 +898,7 @@ def _apply_with_wikitext(record, username, wikitext, indices=None):
         except Exception:
             pass
         return {"status": "ok", "count": count, "page": page,
+                "edited": sum(1 for old in edited_by_old if old in present_before),
                 "oldrevid": edited.get("oldrevid"),
                 "newrevid": edited.get("newrevid")}
 

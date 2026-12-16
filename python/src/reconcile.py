@@ -5,7 +5,8 @@
 # never match again -> it is dead weight), logging each removal.
 #
 # Attribution for the edits.log:
-#   - oldcite in `applied_oldcites`  -> "bupUI"      (bup's web tool just did it)
+#   - oldcite in `applied_oldcites`  -> "bupUI"      (bup's web tool just did it;
+#                                        "bupUI-edited" if in `edited`)
 #   - else if newcite is in `content` -> "inferredAPI" (the bluelink landed by
 #                                                        other means, e.g. a gadget)
 #   - else                            -> not an application (citation removed or
@@ -18,11 +19,15 @@ import auditlog
 import bookbot
 
 
-def reconcile_page(conn, record, content, applied_oldcites=()):
+def reconcile_page(conn, record, content, applied_oldcites=(), user=None,
+                   edited=None):
     """Prune gone citations from `record` against `content`. Returns
     (open_citations, gone_citations). Caller must have validated `content`
-    (non-empty, not a redirect) — this function trusts it."""
+    (non-empty, not a redirect) — this function trusts it.
+    `user` = the bup user who applied `applied_oldcites`; `edited` = {oldcite:
+    the user's edited newcite} for those saved after an edit."""
     applied = set(applied_oldcites)
+    edited = edited or {}
     open_cites, gone = [], []
     for c in record.get("citations", []):
         oldcite = c.get("oldcite", "")
@@ -35,8 +40,11 @@ def reconcile_page(conn, record, content, applied_oldcites=()):
         oldcite = c.get("oldcite", "")
         newcite = c.get("newcite", "")
         auditlog.log_removed(record["page"], oldcite, newcite)
-        if oldcite in applied:
-            auditlog.log_edit(record["page"], oldcite, newcite, "bupUI")
+        if oldcite in edited and oldcite in applied:
+            auditlog.log_edit(record["page"], oldcite, edited[oldcite],
+                              "bupUI-edited", user)
+        elif oldcite in applied:
+            auditlog.log_edit(record["page"], oldcite, newcite, "bupUI", user)
         elif newcite and newcite in content:
             auditlog.log_edit(record["page"], oldcite, newcite, "inferredAPI")
         # else: removed/reworded, not an application -> removed.log only

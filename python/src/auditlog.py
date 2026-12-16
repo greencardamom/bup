@@ -6,7 +6,10 @@
 #   removed.log : every citation pruned from the DB
 #       <title> ---- oldcite ---- newcite ---- date
 #   edits.log   : every detected APPLICATION of a bup citation, with source
-#       <title> ---- oldcite ---- newcite ---- date ---- <bupUI|inferredAPI>
+#       <title> ---- oldcite ---- newcite ---- user ---- date ---- <tag>
+#       tag: bupUI (bup's web tool saved it), bupUI-edited (saved after the
+#       user edited it; newcite is the edited text), inferredAPI (the verifier
+#       saw the bluelink land by other means; user is -)
 #
 # oldcite/newcite can contain literal newlines, which would break the one-line
 # format, so newlines are encoded as the __hidenewline__ marker (same marker
@@ -48,9 +51,9 @@ def log_removed(title, oldcite, newcite, when=None):
             [title, _enc(oldcite), _enc(newcite), str(when or date.today())])
 
 
-def log_edit(title, oldcite, newcite, kind, when=None):
-    """kind is 'bupUI' (bup's web tool edited) or 'inferredAPI' (verifier saw
-    the bluelink land by other means)."""
+def log_edit(title, oldcite, newcite, kind, user=None, when=None):
+    """kind is 'bupUI', 'bupUI-edited' or 'inferredAPI' (see above); user is
+    the bup user who saved it, '-' when there is none."""
     _append("edits.log",
-            [title, _enc(oldcite), _enc(newcite), str(when or date.today()),
-             kind])
+            [title, _enc(oldcite), _enc(newcite), user or "-",
+             str(when or date.today()), kind])
