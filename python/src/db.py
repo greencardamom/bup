@@ -89,6 +89,10 @@ CREATE INDEX IF NOT EXISTS idx_pages_page ON pages(page);
 #     itself on a full rebuild.
 #   - idx_count is new: top / paginated / random views sort by count, which is
 #     a full scan + sort of ~183k rows on SQLite today.
+#   - idx_stats covers stats() (the dashboard and /api/v1/stats totals): the sums
+#     read this small index instead of scanning the table, whose rows carry the
+#     citations blobs (~800MB in 2026). The scan timed out (10s) whenever ToolsDB
+#     had the table out of memory (2026-12-16).
 TOOLSDB_SCHEMA = """
 CREATE TABLE IF NOT EXISTS pages (
   id          BIGINT       NOT NULL,
@@ -103,7 +107,8 @@ CREATE TABLE IF NOT EXISTS pages (
   PRIMARY KEY (id),
   KEY idx_page  (page),
   KEY idx_count (count),
-  KEY idx_pd    (pd_count)
+  KEY idx_pd    (pd_count),
+  KEY idx_stats (count, book_count, sim_count, ref_count, pd_count)
 ) DEFAULT CHARSET=utf8mb4
 """
 # `pd_count` is how many of the page's citations are US public domain (makejson.awk
