@@ -348,6 +348,11 @@ def logout():
 
 @app.route('/edit', methods=['GET'])
 def edit():
+    """Test hook: saves a random letter to User:GreenC/sandbox as the logged-in
+    user. A GET that edits, so it is off unless config.yaml has
+    ENABLE_TEST_EDIT: true (then restart); otherwise 404."""
+    if not app.config.get('ENABLE_TEST_EDIT'):
+        flask.abort(404)
     access_token = flask.session.get('access_token', None)
     edit_wiki_page(u"User:GreenC/sandbox", random.choice(string.ascii_letters),
                    access_token, u"Test edit summary")

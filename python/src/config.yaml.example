@@ -27,3 +27,7 @@ CONSUMER_SECRET: "your-oauth-consumer-secret"
 # smaller line. Remove both after the event and restart.
 # PD_DEFAULT: true
 # BANNER: "Public Domain Day 2027<br>Editathon sponsored by Internet Archive Jan 27 & 28"
+
+# /edit test route (saves a random letter to User:GreenC/sandbox as the logged-in
+# user). Off (404) unless true; restart after changing.
+# ENABLE_TEST_EDIT: true
