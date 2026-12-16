@@ -20,8 +20,11 @@
 
 import re
 import time
+from urllib.parse import urlsplit
 
 import requests
+
+import dnscache
 
 API_URL = "https://en.wikipedia.org/w/api.php"
 
@@ -88,6 +91,21 @@ BATCH_RETRIES = 20         # background verifier (matches the awk bot's wiki tri
 # pagination loop once a foreground request has spent too long, returning a
 # partial (flagged-incomplete) list rather than holding a uWSGI worker forever.
 LIST_TIME_BUDGET = 60
+CONNECT_TIMEOUT = 10       # seconds to open a connection (DNS + TCP + TLS)
+
+
+# One HTTP session per worker process: connections to the API are kept alive and
+# reused, so a request does not pay a new DNS lookup and TLS handshake for each
+# call (a save makes three). Created lazily so a forking server never shares a
+# socket between workers.
+_session = None
+
+
+def _http():
+    global _session
+    if _session is None:
+        _session = requests.Session()
+    return _session
 
 
 def _retry_after(resp, default):
@@ -152,17 +170,23 @@ def _api_call(api_url, params, auth=None, user_agent=None, method="GET",
     `attempt` is the 1-based number of the try that just failed."""
     headers = {"User-Agent": user_agent} if user_agent else {}
     p = dict(params)
+    # `timeout` bounds the wait for the answer; a connection that cannot even be
+    # opened fails within CONNECT_TIMEOUT so the retry starts sooner.
+    timeout = (min(CONNECT_TIMEOUT, timeout), timeout)
 
     for attempt in range(max_retries + 1):
         p["maxlag"] = INITIAL_MAXLAG + attempt * MAXLAG_STEP
         try:
             if method == "POST":
-                resp = requests.post(api_url, data=p, auth=auth, headers=headers,
-                                     timeout=timeout)
-            else:
-                resp = requests.get(api_url, params=p, auth=auth, headers=headers,
+                resp = _http().post(api_url, data=p, auth=auth, headers=headers,
                                     timeout=timeout)
-        except requests.RequestException:
+            else:
+                resp = _http().get(api_url, params=p, auth=auth, headers=headers,
+                                   timeout=timeout)
+        except requests.RequestException as e:
+            if isinstance(e, requests.ConnectionError):
+                # Maybe a stale cached address: resolve the host afresh next try.
+                dnscache.forget(urlsplit(api_url).hostname)
             resp = None
 
         kind, data, wait, reason = _evaluate(resp, attempt + 1)
@@ -215,6 +239,62 @@ def fetch_wikitext(page, auth=None, user_agent=None, timeout=60,
     if data is None:
         return ""
     return _extract_content(data)
+
+
+# --- Edits ------------------------------------------------------------------
+
+EDIT_TIMEOUT = 60          # per attempt; a save of a large article can take a while to answer
+
+
+def edit_page(title, text, auth, user_agent, summary=None, minor=False,
+              bot=False, api_url=API_URL, max_retries=INTERACTIVE_RETRIES):
+    """Replace `title`'s text with `text` as the OAuth user in `auth`.
+
+    Both calls (CSRF token, then the edit) go through _api_call: user agent,
+    timeouts, maxlag, and the 429/503/ratelimited retries. Retrying the POST is
+    safe: the edit sends the whole page text, so if an earlier attempt did land
+    (its answer lost) the repeat is a null edit ("nochange"), not a second one.
+
+    Returns {"ok": True, "oldrevid": O, "newrevid": N} (0s for a null edit), or
+    {"ok": False, "reason": r}: "captcha" (the account must solve a CAPTCHA to
+    edit - not autoconfirmed/confirmed), an API error code, or "no response".
+    """
+    data = _api_call(api_url, {"action": "query", "meta": "tokens",
+                               "format": "json"},
+                     auth=auth, user_agent=user_agent, method="GET",
+                     timeout=30, max_retries=max_retries)
+    try:
+        token = data["query"]["tokens"]["csrftoken"]
+    except (TypeError, KeyError):
+        return {"ok": False, "reason": _error_code(data) or "no token"}
+
+    params = {"action": "edit", "title": title, "text": text, "format": "json",
+              "token": token, "watchlist": "nochange"}
+    if summary:
+        params["summary"] = summary
+    if bot:
+        params["bot"] = "1"
+    params["minor" if minor else "notminor"] = "1"
+    data = _api_call(api_url, params, auth=auth, user_agent=user_agent,
+                     method="POST", timeout=EDIT_TIMEOUT, max_retries=max_retries)
+
+    edit = data.get("edit") if isinstance(data, dict) else None
+    if isinstance(edit, dict):
+        if edit.get("result") == "Success":
+            return {"ok": True, "oldrevid": int(edit.get("oldrevid") or 0),
+                    "newrevid": int(edit.get("newrevid") or 0)}
+        if "captcha" in edit:
+            return {"ok": False, "reason": "captcha"}
+        return {"ok": False, "reason": str(edit.get("result") or "failure")}
+    code = _error_code(data) or "no response"
+    # hCaptcha may answer as an API error rather than an edit.captcha field
+    return {"ok": False, "reason": "captcha" if "captcha" in code.lower() else code}
+
+
+def _error_code(data):
+    if isinstance(data, dict) and isinstance(data.get("error"), dict):
+        return data["error"].get("code") or "error"
+    return None
 
 
 def fetch_wikitext_batch(titles, user_agent=None, timeout=90,

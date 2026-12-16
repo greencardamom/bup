@@ -32,6 +32,9 @@ import sys
 import time
 import argparse
 
+import dnscache
+dnscache.install()  # cache DNS answers for the run (see dnscache.py)
+
 import db as dbmod
 import wiki
 import reconcile

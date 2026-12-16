@@ -202,8 +202,16 @@
           reenable();
         } else if (res.status === "none") {
           finishRow(dataRow, ex, "No changes remained — removed", "bu-warn");
+        } else if (res.reason === "captcha") {
+          // Wikipedia wants a CAPTCHA from accounts that are not yet
+          // autoconfirmed; bup cannot show one, so retrying will not help.
+          status.textContent = "Not saved: Wikipedia asks new accounts to solve a CAPTCHA, " +
+                               "which bup can't show. Your account needs to be autoconfirmed " +
+                               "or confirmed (ask an event organiser).";
+          reenable();
         } else {
-          status.textContent = "Error saving — please try again.";
+          status.textContent = "Error saving — please try again." +
+                               (res.reason ? " (" + res.reason + ")" : "");
           reenable();
         }
       })

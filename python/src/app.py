@@ -24,10 +24,11 @@ from functools import wraps, update_wrapper
 import flask
 from flask import Flask, request, make_response
 import yaml
-import requests
 import mwoauth
 from requests_oauthlib import OAuth1
-from requests_toolbelt.utils import dump
+
+import dnscache
+dnscache.install()  # before any connection: cache DNS answers per worker (see dnscache.py)
 
 from common import cache  # see common.py
 import db as dbmod
@@ -227,52 +228,17 @@ def nocache(view):
 # from: https://github.com/dissemin/oabot/blob/master/src/app.py
 def edit_wiki_page(page_name, content, access_token, summary=None, bot=False,
                    minor=False):
+    """Save `content` as `page_name` on the current wiki, as the logged-in user.
+    Returns wiki.edit_page's result: {"ok": True, "oldrevid", "newrevid"} or
+    {"ok": False, "reason": ...} ("captcha" when the account must solve one)."""
     auth = OAuth1(
         app.config['CONSUMER_KEY'],
         app.config['CONSUMER_SECRET'],
         access_token['key'],
         access_token['secret'])
-
-    # Get token
-    r = requests.get('https://en.wikipedia.org/w/api.php', params={
-        'action': 'query',
-        'meta': 'tokens',
-        'format': 'json',
-    }, auth=auth)
-    r.raise_for_status()
-    token = r.json()['query']['tokens']['csrftoken']
-
-    data = {
-        'action': 'edit',
-        'title': page_name,
-        'text': content,
-        'summary': summary,
-        'format': 'json',
-        'token': token,
-        'watchlist': 'nochange',
-    }
-    if bot:
-        data['bot'] = '1'
-    data['minor' if minor else 'notminor'] = '1'
-
-    r = requests.post('https://en.wikipedia.org/w/api.php', data=data, auth=auth)
-
-    if r.status_code != 200:
-        ddata = dump.dump_all(r)
-        with open('/data/project/bup/debug-post.txt', 'w') as f:
-            print(ddata.decode('utf-8'))
-        return None
-    # On success the API returns {"edit": {"result": "Success", "oldrevid": O,
-    # "newrevid": N, ...}}. Return both revids (truthy dict) so callers can link
-    # the exact old->new diff; None on any non-success (callers treat as failure).
-    try:
-        edit = r.json().get('edit', {})
-    except ValueError:
-        return None
-    if edit.get('result') == 'Success':
-        return {'oldrevid': int(edit.get('oldrevid') or 0),
-                'newrevid': int(edit.get('newrevid') or 0)}
-    return None
+    return wiki.edit_page(page_name, content, auth, _user_agent(),
+                          summary=summary, minor=minor, bot=bot,
+                          api_url=wikis.api_url(current_wiki()))
 
 
 def _user_agent():
@@ -332,7 +298,8 @@ def login():
         app.config['CONSUMER_KEY'], app.config['CONSUMER_SECRET'])
     try:
         redirect, request_token = mwoauth.initiate(
-            app.config['OAUTH_MWURI'], consumer_token)
+            app.config['OAUTH_MWURI'], consumer_token,
+            user_agent=_user_agent())
     except Exception:
         app.logger.exception('mwoauth.initiate failed')
         return flask.redirect(flask.url_for('index'))
@@ -357,10 +324,11 @@ def oauth_callback():
             app.config['OAUTH_MWURI'],
             consumer_token,
             mwoauth.RequestToken(**flask.session['request_token']),
-            flask.request.query_string)
+            flask.request.query_string, user_agent=_user_agent())
 
         identity = mwoauth.identify(
-            app.config['OAUTH_MWURI'], consumer_token, access_token)
+            app.config['OAUTH_MWURI'], consumer_token, access_token,
+            user_agent=_user_agent())
     except Exception:
         app.logger.exception('OAuth authentication failed')
     else:
@@ -876,7 +844,7 @@ def _apply_with_wikitext(record, username, wikitext, indices=None, edits=None):
 
     edited = edit_wiki_page(page, new_content, access_token, summary,
                             minor=bool(prefs.get("minor")))
-    if edited:
+    if edited.get("ok"):
         # Citations bup just applied (present before, now replaced) -> bupUI;
         # reconcile against the content we posted (prunes them, drops the page).
         reconcile.reconcile_page(get_db(), record, new_content,
@@ -902,6 +870,7 @@ def _apply_with_wikitext(record, username, wikitext, indices=None, edits=None):
                 "oldrevid": edited.get("oldrevid"),
                 "newrevid": edited.get("newrevid")}
 
-    log_line('errorlog.txt', "%s ---- %s ---- %d ---- %s ---- Error posting"
-             % (page, username, count, date.today()))
-    return {"status": "error", "count": count, "page": page}
+    log_line('errorlog.txt', "%s ---- %s ---- %d ---- %s ---- Error posting (%s)"
+             % (page, username, count, date.today(), edited.get("reason")))
+    return {"status": "error", "count": count, "page": page,
+            "reason": edited.get("reason")}
