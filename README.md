@@ -86,7 +86,7 @@ OAuth login, a left sidebar offers:
   `Name`; `GreenC` is always allowed), a "links added via the tool" panel with
   year-scoped totals, API call counts, and a switchable per-month bar chart.
 
-Each row's single **Run** action expands the proposed change inline (Add/Skip
+Each row's single **Preview** action expands the proposed change inline (Add/Skip
 per citation) and applies the accepted ones in place, **streaming live retry
 progress** if the wiki API is busy. Edits are attributed to the logged-in user.
 A header **wiki selector** is threaded through the read/edit paths for future

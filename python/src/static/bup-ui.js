@@ -1,6 +1,6 @@
-/* bup web UI (NOT the on-wiki BooksUp gadget) — inline preview + Run for the
+/* bup web UI (NOT the on-wiki BooksUp gadget) — inline preview (the Preview button) for the
    worklist views.
-   The "Run" button expands the proposed change in-row, with Add/Skip per
+   The "Preview" button expands the proposed change in-row, with Add/Skip per
    citation and a Confirm & save that POSTs /apply. Requests are plain (no
    streaming / no server threads — Toolforge's uWSGI runs without thread
    support). If a request runs long (the live wiki read backing off on 429s),
@@ -35,7 +35,7 @@
     return function () { timers.forEach(clearTimeout); };
   }
 
-  // Toggle the inline preview for a row's Run button.
+  // Toggle the inline preview for a row's Preview button.
   function toggleRun(run) {
     var tr = rowOf(run);
     var open = expandAfter(tr);
@@ -222,7 +222,7 @@
       });
   }
 
-  // One delegated listener handles Run / Cancel / Add / Skip / Edit / Confirm.
+  // One delegated listener handles Preview / Cancel / Add / Skip / Edit / Confirm.
   document.addEventListener("click", function (e) {
     var run = e.target.closest(".bu-run");
     if (run) { e.preventDefault(); toggleRun(run); return; }

@@ -8,7 +8,7 @@
 
 {# Shared worklist table, used by Top / Random / Search (and the step-4 views).
    `wiki` and `pd` are passed explicitly because Jinja macros don't see template
-   context. In Public Domain mode only the PD count is shown: Run offers only those. #}
+   context. In Public Domain mode only the PD count is shown: Preview offers only those. #}
 {% macro worklist_table(rows, wiki, pd) %}
 <table class="bu-table">
   <thead>
@@ -40,7 +40,7 @@
       <td>
         {# bup-ui.js expands the proposed change in-row (Add/Skip + Confirm). #}
         <button type="button" class="bu-btn bu-btn-primary bu-run"
-                data-id="{{ r.id }}" data-wiki="{{ wiki }}">Run</button>
+                data-id="{{ r.id }}" data-wiki="{{ wiki }}">Preview</button>
       </td>
     </tr>
     {% endfor %}
